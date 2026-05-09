@@ -1,0 +1,484 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+  <title>Frontend Mentor | Weather Dashboard — Real-time Forecast</title>
+  <!-- Tailwind CSS v4 via CDN -->
+  <script src="https://cdn.jsdelivr.net/npm/@tailwindcss/browser@4"></script>
+  <!-- Font Awesome 6 (free icons for better fallback) -->
+  <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.0.0-beta3/css/all.min.css">
+  <style>
+    /* custom smooth transitions & loading overlay */
+    .weather-card-transition {
+      transition: opacity 0.25s ease-in-out;
+    }
+    .loading-spinner {
+      border: 3px solid rgba(255,255,255,0.2);
+      border-top: 3px solid #3b82f6;
+      border-radius: 50%;
+      width: 32px;
+      height: 32px;
+      animation: spin 0.8s linear infinite;
+    }
+    @keyframes spin {
+      0% { transform: rotate(0deg); }
+      100% { transform: rotate(360deg); }
+    }
+    /* custom scroll for hourly list */
+    .hourly-scroll {
+      max-height: 500px;
+      overflow-y: auto;
+      scrollbar-width: thin;
+    }
+    .hourly-scroll::-webkit-scrollbar {
+      width: 4px;
+    }
+    .hourly-scroll::-webkit-scrollbar-track {
+      background: hsl(243, 27%, 15%);
+      border-radius: 10px;
+    }
+    .hourly-scroll::-webkit-scrollbar-thumb {
+      background: hsl(243, 27%, 40%);
+      border-radius: 10px;
+    }
+    /* responsive adjustments */
+    @media (max-width: 640px) {
+      .stats-grid {
+        grid-template-columns: repeat(2, 1fr);
+      }
+    }
+  </style>
+</head>
+<body class="bg-[hsl(243,96%,9%)] min-h-screen text-white antialiased">
+
+  <div class="max-w-6xl mx-auto p-4 md:p-6">
+    
+    <!-- HEADER with unit switcher + real time -->
+    <header class="flex flex-wrap items-center justify-between gap-4 mb-10">
+      <img src="assets/images/logo.svg" alt="Weather Logo" class="h-8 md:h-10" onerror="this.src='https://placehold.co/120x40?text=Weather+App'">
+      
+      <!-- Units toggle (Metric / Imperial) -->
+      <div id="unitToggle" class="flex items-center gap-2 bg-[hsl(243,27%,20%)] px-4 py-2 rounded-xl cursor-pointer hover:bg-[hsl(243,27%,28%)] transition shadow-md">
+        <i class="fas fa-sliders-h text-blue-300 text-sm"></i>
+        <span id="unitLabel" class="text-sm font-medium">Metric (°C, km/h)</span>
+        <i class="fas fa-chevron-down text-xs opacity-70"></i>
+      </div>
+    </header>
+
+    <!-- HERO + SEARCH section -->
+    <main class="flex flex-col items-center text-center mb-10">
+      <h1 class="font-bold text-3xl md:text-5xl mb-3 leading-tight bg-gradient-to-r from-white to-blue-200 bg-clip-text text-transparent">
+        How's the sky looking today?
+      </h1>
+      <p class="text-gray-400 text-sm md:text-base">Search for a city to get current weather & 7‑day forecast</p>
+
+      <!-- SEARCH bar with error handling -->
+      <div class="flex flex-col sm:flex-row items-center gap-4 mt-6 w-full max-w-xl">
+        <div class="flex items-center flex-1 bg-[hsl(243,27%,20%)] px-4 rounded-xl focus-within:ring-2 focus-within:ring-blue-500 transition">
+          <i class="fas fa-search text-gray-400 text-sm"></i>
+          <input type="text" id="cityInput" placeholder="e.g., London, Tokyo, New York" class="w-full bg-transparent px-3 py-3 outline-none text-white placeholder:text-gray-400 text-base">
+        </div>
+        <button id="searchBtn" class="bg-blue-500 px-6 py-3 rounded-xl hover:bg-blue-600 transition font-medium shadow-md flex items-center gap-2">
+          <i class="fas fa-location-dot"></i> Search
+        </button>
+      </div>
+      <div id="errorMsg" class="text-red-400 text-sm mt-3 hidden"></div>
+    </main>
+
+    <!-- MAIN CONTENT GRID: dynamically updated via JS -->
+    <div id="weatherDashboard" class="grid grid-cols-1 lg:grid-cols-3 gap-6 mt-4">
+      <!-- LEFT COLUMN (2 cols on large) + right column hourly will be injected -->
+      <div class="lg:col-span-2 space-y-6">
+        <!-- MAIN WEATHER CARD (dynamic) -->
+        <div id="mainWeatherCard" class="bg-cover bg-center rounded-3xl p-6 min-h-[260px] md:min-h-[300px] flex flex-col justify-between transition-all duration-300" 
+             style="background-image: linear-gradient(135deg, rgba(0,0,0,0.5), rgba(0,0,0,0.3)), url('assets/images/bg-today-large.svg'); background-size: cover;">
+          <div class="flex flex-wrap items-start justify-between gap-3 mt-4 md:mt-8">
+            <div class="max-w-[60%]">
+              <h2 id="locationName" class="text-2xl md:text-4xl font-bold leading-tight">Berlin, Germany</h2>
+              <p id="currentDate" class="text-gray-200 mt-1 text-sm md:text-base">Tuesday, Aug 5, 2025</p>
+            </div>
+            <div class="flex items-center gap-3 shrink-0">
+              <img id="weatherIcon" src="assets/images/icon-sunny.webp" alt="weather icon" class="w-12 h-12 md:w-16 md:h-16" onerror="this.src='https://openweathermap.org/img/wn/01d@2x.png'">
+              <h1 id="currentTemp" class="text-5xl md:text-7xl font-bold tracking-tight">20°</h1>
+            </div>
+          </div>
+          <div class="text-left mt-2">
+            <p id="weatherDesc" class="capitalize text-gray-200 text-md">Sunny</p>
+          </div>
+        </div>
+
+        <!-- 4 STATS CARDS (feels like, humidity, wind, precip) -->
+        <div class="grid grid-cols-2 sm:grid-cols-4 gap-4">
+          <div class="bg-[hsl(243,27%,26%)] rounded-2xl p-4 text-center shadow-md hover:scale-[1.02] transition">
+            <i class="fas fa-temperature-low text-blue-300 text-xl mb-1"></i>
+            <h3 class="text-gray-300 text-sm">Feels Like</h3>
+            <p id="feelsLike" class="text-2xl font-bold">18°</p>
+          </div>
+          <div class="bg-[hsl(243,27%,26%)] rounded-2xl p-4 text-center">
+            <i class="fas fa-tint text-blue-300 text-xl mb-1"></i>
+            <h3 class="text-gray-300 text-sm">Humidity</h3>
+            <p id="humidity" class="text-2xl font-bold">46%</p>
+          </div>
+          <div class="bg-[hsl(243,27%,26%)] rounded-2xl p-4 text-center">
+            <i class="fas fa-wind text-blue-300 text-xl mb-1"></i>
+            <h3 class="text-gray-300 text-sm">Wind</h3>
+            <p id="windSpeed" class="text-2xl font-bold">14 km/h</p>
+          </div>
+          <div class="bg-[hsl(243,27%,26%)] rounded-2xl p-4 text-center">
+            <i class="fas fa-cloud-rain text-blue-300 text-xl mb-1"></i>
+            <h3 class="text-gray-300 text-sm">Precipitation</h3>
+            <p id="precip" class="text-2xl font-bold">0 mm</p>
+          </div>
+        </div>
+      </div>
+
+      <!-- RIGHT SIDE: Hourly forecast (first slot) + 7-day forecast inside -->
+      <div class="bg-[hsl(243,27%,20%)] rounded-3xl p-5 shadow-xl flex flex-col">
+        <div class="flex items-center justify-between mb-4 flex-wrap gap-2">
+          <h3 class="text-xl font-bold flex items-center gap-2"><i class="far fa-clock"></i> Hourly forecast</h3>
+          <button id="dayPickerBtn" class="bg-[hsl(243,27%,26%)] px-3 py-1.5 rounded-xl text-sm flex items-center gap-2 hover:bg-[hsl(243,27%,32%)] transition">
+            <span id="selectedDayLabel">Today</span>
+            <i class="fas fa-chevron-down text-xs"></i>
+          </button>
+        </div>
+        <!-- Hourly list container -->
+        <div id="hourlyList" class="space-y-2 hourly-scroll pr-1">
+          <!-- JS will inject hourly items -->
+          <div class="text-center py-6 text-gray-400">Loading hourly data...</div>
+        </div>
+        
+        <!-- Divider + 7-DAY FORECAST -->
+        <div class="mt-6 pt-4 border-t border-[hsl(243,27%,30%)]">
+          <h3 class="text-lg font-semibold mb-3 flex items-center gap-2"><i class="fas fa-calendar-week"></i> 7‑Day Forecast</h3>
+          <div id="weeklyForecast" class="space-y-2 max-h-72 overflow-y-auto pr-1 custom-scroll">
+            <!-- dynamic weekly cards -->
+            <div class="text-center text-gray-400 text-sm">Search for a city to see forecast</div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    // ------------------- WEATHER API (Open-Meteo) with real-time geocoding ------------------
+    // We'll use Open-Meteo Geocoding + Forecast API (free, no API key)
+    // Units: metric or imperial based on toggle
+    
+    let currentUnitSystem = "metric";   // "metric" = °C, km/h, mm ; "imperial" = °F, mph, inches
+    let currentWeatherData = null;      // store latest forecast data
+    let currentCityData = null;          // geo data (name, country)
+    let currentHourlyForecast = [];       // array of hourly objects
+    let currentDailyForecast = [];         // 7 day daily data
+
+    // DOM elements
+    const cityInput = document.getElementById('cityInput');
+    const searchBtn = document.getElementById('searchBtn');
+    const errorDiv = document.getElementById('errorMsg');
+    const unitToggle = document.getElementById('unitToggle');
+    const unitLabel = document.getElementById('unitLabel');
+    const locationNameEl = document.getElementById('locationName');
+    const currentDateEl = document.getElementById('currentDate');
+    const weatherIcon = document.getElementById('weatherIcon');
+    const currentTempEl = document.getElementById('currentTemp');
+    const weatherDescEl = document.getElementById('weatherDesc');
+    const feelsLikeEl = document.getElementById('feelsLike');
+    const humidityEl = document.getElementById('humidity');
+    const windSpeedEl = document.getElementById('windSpeed');
+    const precipEl = document.getElementById('precip');
+    const hourlyListDiv = document.getElementById('hourlyList');
+    const weeklyForecastDiv = document.getElementById('weeklyForecast');
+    const dayPickerBtn = document.getElementById('dayPickerBtn');
+    const selectedDayLabel = document.getElementById('selectedDayLabel');
+    
+    let currentSelectedHourlyDayOffset = 0;  // 0 = today, 1 = tomorrow etc.
+    let currentDailyData = [];
+
+    // helper: format date
+    function formatDate(dateObj) {
+      return dateObj.toLocaleDateString(undefined, { weekday: 'long', year: 'numeric', month: 'short', day: 'numeric' });
+    }
+    
+    // get weather icon URL based on weather code (Open-Meteo WMO)
+    function getWeatherIconUrl(code, isDay = true) {
+      // open-meteo code mapping: https://open-meteo.com/en/docs
+      if (code === 0) return 'assets/images/icon-sunny.webp'; // clear sky
+      if (code === 1 || code === 2) return 'assets/images/icon-partly-cloudy.webp';
+      if (code === 3) return 'assets/images/icon-overcast.webp';
+      if (code >= 45 && code <= 48) return 'assets/images/icon-fog.webp';
+      if ((code >= 51 && code <= 67) || (code >= 80 && code <= 82)) return 'assets/images/icon-drizzle.webp';
+      if (code >= 71 && code <= 77) return 'assets/images/icon-snow.webp';
+      if (code >= 95 && code <= 99) return 'assets/images/icon-drizzle.webp'; // thunderstorm
+      return 'assets/images/icon-partly-cloudy.webp';
+    }
+    
+    // convert temperature based on unit system
+    function formatTemp(celsius) {
+      if (currentUnitSystem === 'metric') return `${Math.round(celsius)}°`;
+      const fahrenheit = (celsius * 9/5) + 32;
+      return `${Math.round(fahrenheit)}°F`;
+    }
+    
+    function formatWindSpeed(kmh) {
+      if (currentUnitSystem === 'metric') return `${Math.round(kmh)} km/h`;
+      const mph = kmh * 0.621371;
+      return `${Math.round(mph)} mph`;
+    }
+    
+    function formatPrecip(mm) {
+      if (currentUnitSystem === 'metric') return `${mm.toFixed(1)} mm`;
+      const inches = mm * 0.0393701;
+      return `${inches.toFixed(2)} in`;
+    }
+    
+    async function fetchCityCoordinates(cityName) {
+      try {
+        const geoUrl = `https://geocoding-api.open-meteo.com/v1/search?name=${encodeURIComponent(cityName)}&count=1&language=en&format=json`;
+        const res = await fetch(geoUrl);
+        const data = await res.json();
+        if (!data.results || data.results.length === 0) throw new Error('City not found');
+        const result = data.results[0];
+        return { lat: result.latitude, lon: result.longitude, name: result.name, country: result.country };
+      } catch (err) {
+        console.error(err);
+        throw new Error('Location not found. Try another city.');
+      }
+    }
+    
+    async function fetchWeatherData(lat, lon) {
+      // using current & hourly & daily
+      const params = new URLSearchParams({
+        latitude: lat,
+        longitude: lon,
+        current: 'temperature_2m,relative_humidity_2m,apparent_temperature,precipitation,weather_code,wind_speed_10m',
+        hourly: 'temperature_2m,weather_code,precipitation_probability',
+        daily: 'weather_code,temperature_2m_max,temperature_2m_min,precipitation_sum,wind_speed_10m_max',
+        timezone: 'auto',
+        forecast_days: 7
+      });
+      const url = `https://api.open-meteo.com/v1/forecast?${params.toString()}`;
+      const resp = await fetch(url);
+      if (!resp.ok) throw new Error('Weather API error');
+      const data = await resp.json();
+      return data;
+    }
+    
+    // Update entire UI based on weather data
+    function updateUI(weatherData, cityInfo) {
+      const current = weatherData.current;
+      const daily = weatherData.daily;
+      const hourly = weatherData.hourly;
+      const timezone = weatherData.timezone;
+      
+      // current temp & values
+      const tempC = current.temperature_2m;
+      const feelsC = current.apparent_temperature;
+      const humidityVal = current.relative_humidity_2m;
+      const windKMH = current.wind_speed_10m;
+      const precipVal = current.precipitation || 0;
+      const weatherCode = current.weather_code;
+      
+      currentTempEl.innerText = formatTemp(tempC);
+      feelsLikeEl.innerText = formatTemp(feelsC);
+      humidityEl.innerText = `${Math.round(humidityVal)}%`;
+      windSpeedEl.innerText = formatWindSpeed(windKMH);
+      precipEl.innerText = formatPrecip(precipVal);
+      weatherDescEl.innerText = getWeatherDescription(weatherCode);
+      weatherIcon.src = getWeatherIconUrl(weatherCode);
+      
+      // location & date
+      locationNameEl.innerText = `${cityInfo.name}, ${cityInfo.country}`;
+      const now = new Date();
+      currentDateEl.innerText = formatDate(now);
+      
+      // Store daily & hourly for future updates
+      currentDailyData = [];
+      for (let i = 0; i < daily.time.length; i++) {
+        currentDailyData.push({
+          date: daily.time[i],
+          maxTemp: daily.temperature_2m_max[i],
+          minTemp: daily.temperature_2m_min[i],
+          weatherCode: daily.weather_code[i],
+          precip: daily.precipitation_sum[i],
+          wind: daily.wind_speed_10m_max[i]
+        });
+      }
+      
+      // Process hourly data grouped by day (local date)
+      const hourlyTimes = hourly.time;
+      const hourlyTemps = hourly.temperature_2m;
+      const hourlyCodes = hourly.weather_code;
+      const hourlyPrecipProb = hourly.precipitation_probability || new Array(hourlyTimes.length).fill(0);
+      
+      const hourlyByDay = [];
+      let currentDayGroup = [];
+      let lastDate = '';
+      for (let idx = 0; idx < hourlyTimes.length; idx++) {
+        const dtStr = hourlyTimes[idx];
+        const datePart = dtStr.split('T')[0];
+        if (lastDate !== datePart && currentDayGroup.length) {
+          hourlyByDay.push({ date: lastDate, hours: [...currentDayGroup] });
+          currentDayGroup = [];
+        }
+        currentDayGroup.push({
+          time: dtStr,
+          hourLabel: new Date(dtStr).getHours() + ':00',
+          temp: hourlyTemps[idx],
+          code: hourlyCodes[idx],
+          precipProb: hourlyPrecipProb[idx]
+        });
+        lastDate = datePart;
+      }
+      if (currentDayGroup.length) hourlyByDay.push({ date: lastDate, hours: currentDayGroup });
+      
+      // store globally
+      window.hourlyByDay = hourlyByDay;
+      currentSelectedHourlyDayOffset = 0;
+      selectedDayLabel.innerText = 'Today';
+      renderHourlyForecast(0);
+      renderWeeklyForecast();
+      currentWeatherData = weatherData;
+    }
+    
+    function getWeatherDescription(code) {
+      const map = {0:'Clear sky',1:'Mainly clear',2:'Partly cloudy',3:'Overcast',45:'Fog',48:'Fog',51:'Drizzle',61:'Rain',71:'Snow',80:'Rain showers',95:'Thunderstorm'};
+      return map[code] || 'Mixed conditions';
+    }
+    
+    function renderHourlyForecast(dayOffset) {
+      if (!window.hourlyByDay || window.hourlyByDay.length <= dayOffset) {
+        hourlyListDiv.innerHTML = '<div class="text-center py-4 text-gray-400">No hourly data</div>';
+        return;
+      }
+      const dayData = window.hourlyByDay[dayOffset];
+      if (!dayData) return;
+      const hoursSlice = dayData.hours.slice(0, 24);
+      hourlyListDiv.innerHTML = hoursSlice.map(h => {
+        const tempFormatted = formatTemp(h.temp);
+        const iconUrl = getWeatherIconUrl(h.code);
+        return `
+          <div class="flex items-center justify-between bg-[hsl(243,27%,26%)] px-4 py-3 rounded-xl hover:bg-[hsl(243,27%,32%)] transition">
+            <div class="flex items-center gap-3">
+              <img src="${iconUrl}" alt="weather icon" class="w-6 h-6" onerror="this.src='https://openweathermap.org/img/wn/01d@2x.png'">
+              <span class="text-sm font-medium">${h.hourLabel}</span>
+            </div>
+            <div class="flex items-center gap-2">
+              ${h.precipProb > 0 ? `<span class="text-xs text-blue-300">${h.precipProb}%</span>` : ''}
+              <span class="font-bold text-lg">${tempFormatted}</span>
+            </div>
+          </div>
+        `;
+      }).join('');
+    }
+    
+    function renderWeeklyForecast() {
+      if (!currentDailyData.length) {
+        weeklyForecastDiv.innerHTML = '<div class="text-center py-4 text-gray-400">No forecast data</div>';
+        return;
+      }
+      weeklyForecastDiv.innerHTML = currentDailyData.map(day => {
+        const dateObj = new Date(day.date);
+        const weekday = dateObj.toLocaleDateString(undefined, { weekday: 'short' });
+        const maxTempFormatted = formatTemp(day.maxTemp);
+        const minTempFormatted = formatTemp(day.minTemp);
+        const iconUrl = getWeatherIconUrl(day.weatherCode);
+        const precipFormatted = formatPrecip(day.precip);
+        return `
+          <div class="flex items-center justify-between bg-[hsl(243,27%,22%)] p-3 rounded-xl">
+            <div class="flex items-center gap-3 w-24">
+              <img src="${iconUrl}" class="w-7 h-7" onerror="this.src='https://openweathermap.org/img/wn/03d@2x.png'">
+              <span class="font-semibold text-sm">${weekday}</span>
+            </div>
+            <div class="flex gap-2 text-sm">
+              <span class="text-gray-300">${minTempFormatted}</span>
+              <span>→</span>
+              <span class="font-bold text-white">${maxTempFormatted}</span>
+            </div>
+            <div class="text-xs text-gray-400 hidden sm:block">💧 ${precipFormatted}</div>
+          </div>
+        `;
+      }).join('');
+    }
+    
+    // dropdown day selector: cycle through available days of hourly (today + next 6 days)
+    function setupDayPicker() {
+      dayPickerBtn.addEventListener('click', () => {
+        if (!window.hourlyByDay || window.hourlyByDay.length === 0) return;
+        const days = window.hourlyByDay;
+        const newOffset = (currentSelectedHourlyDayOffset + 1) % days.length;
+        currentSelectedHourlyDayOffset = newOffset;
+        const selectedDay = days[newOffset];
+        const dateLabel = new Date(selectedDay.date).toLocaleDateString(undefined, { weekday: 'short', month: 'short', day: 'numeric' });
+        selectedDayLabel.innerText = newOffset === 0 ? 'Today' : dateLabel;
+        renderHourlyForecast(newOffset);
+      });
+    }
+  
+    async function performSearch(cityQuery) {
+      if (!cityQuery.trim()) {
+        errorDiv.innerText = 'Please enter a city name';
+        errorDiv.classList.remove('hidden');
+        return;
+      }
+      errorDiv.classList.add('hidden');
+      // show loading state on main card
+      const loadingOverlay = () => {};
+      try {
+        const cityData = await fetchCityCoordinates(cityQuery);
+        const weather = await fetchWeatherData(cityData.lat, cityData.lon);
+        currentCityData = cityData;
+        updateUI(weather, cityData);
+        // re-render if units changed after updates
+      } catch (err) {
+        errorDiv.innerText = err.message || 'Unable to fetch weather. Try again.';
+        errorDiv.classList.remove('hidden');
+        console.error(err);
+      }
+    }
+    
+    function toggleUnits() {
+      if (currentUnitSystem === 'metric') {
+        currentUnitSystem = 'imperial';
+        unitLabel.innerText = 'Imperial (°F, mph)';
+      } else {
+        currentUnitSystem = 'metric';
+        unitLabel.innerText = 'Metric (°C, km/h)';
+      }
+      // re-render all data if we have weather data
+      if (currentWeatherData && currentCityData) {
+        updateUI(currentWeatherData, currentCityData);
+      }
+    }
+    
+    // initial demo data: Berlin default load
+    async function loadDefaultCity() {
+      try {
+        const defaultCity = await fetchCityCoordinates('Berlin');
+        const weatherDefault = await fetchWeatherData(defaultCity.lat, defaultCity.lon);
+        currentCityData = defaultCity;
+        updateUI(weatherDefault, defaultCity);
+      } catch(e) {
+        console.warn("Default load fallback", e);
+        // fill static default info
+        locationNameEl.innerText = "Berlin, Germany";
+        currentDateEl.innerText = formatDate(new Date());
+        currentTempEl.innerText = "18°";
+        feelsLikeEl.innerText = "16°";
+        humidityEl.innerText = "58%";
+        windSpeedEl.innerText = "12 km/h";
+        precipEl.innerText = "0 mm";
+        weatherDescEl.innerText = "Partly cloudy";
+      }
+    }
+    
+    searchBtn.addEventListener('click', () => performSearch(cityInput.value));
+    cityInput.addEventListener('keypress', (e) => { if(e.key === 'Enter') performSearch(cityInput.value); });
+    unitToggle.addEventListener('click', toggleUnits);
+    
+    // init
+    loadDefaultCity();
+    setupDayPicker();
+  </script>
+</body>
+</html>
+```
